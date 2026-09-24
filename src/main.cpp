@@ -1,0 +1,155 @@
+// PumpIt - Water Pump Controller
+// Automatic water pump control using dual YF-G1 flow sensors
+//
+// Hardware: Arduino Nano, 2x YF-G1 flow sensors, relay module,
+//           toggle switch, status LED
+//
+// License: MIT
+
+#include <Arduino.h>
+#include "config.h"
+
+// =============================================================================
+// Global Variables
+// =============================================================================
+
+// Flow sensor pulse counters (volatile for interrupt access)
+volatile unsigned long pulseCount1 = 0;
+volatile unsigned long pulseCount2 = 0;
+
+// Flow rates (L/min)
+float flowRate1 = 0.0;
+float flowRate2 = 0.0;
+float flowRateTotal = 0.0;
+
+// Motor state
+bool motorRunning = false;
+
+// Timing variables
+unsigned long lastFlowReadTime = 0;
+
+// =============================================================================
+// Interrupt Service Routines
+// =============================================================================
+
+void countPulses1() {
+  pulseCount1++;
+}
+
+void countPulses2() {
+  pulseCount2++;
+}
+
+// =============================================================================
+// Motor Control Functions
+// =============================================================================
+
+void turnOnMotor() {
+  digitalWrite(PIN_RELAY, RELAY_ON);
+  digitalWrite(PIN_LED_MOTOR, HIGH);
+  motorRunning = true;
+}
+
+void turnOffMotor() {
+  Serial.println("Turning off motor...");
+  delay(MOTOR_OFF_DELAY);
+  digitalWrite(PIN_RELAY, RELAY_OFF);
+  digitalWrite(PIN_LED_MOTOR, LOW);
+  motorRunning = false;
+  delay(MOTOR_OFF_DELAY);
+
+  // Reset pulse counters after motor shutdown
+  noInterrupts();
+  pulseCount1 = 0;
+  pulseCount2 = 0;
+  interrupts();
+}
+
+// =============================================================================
+// Startup Signal
+// =============================================================================
+
+void startupSignal() {
+  for (int i = 0; i < STARTUP_BLINKS; i++) {
+    digitalWrite(PIN_LED_MOTOR, HIGH);
+    delay(BLINK_DURATION);
+    digitalWrite(PIN_LED_MOTOR, LOW);
+    delay(BLINK_DURATION);
+  }
+}
+
+// =============================================================================
+// Setup
+// =============================================================================
+
+void setup() {
+  Serial.begin(SERIAL_BAUD_RATE);
+
+  // Configure motor control pins
+  pinMode(PIN_RELAY, OUTPUT);
+  digitalWrite(PIN_RELAY, RELAY_OFF);
+  pinMode(PIN_LED_MOTOR, OUTPUT);
+  digitalWrite(PIN_LED_MOTOR, LOW);
+
+  // Configure switch with internal pull-up
+  // HIGH = automatic mode, LOW = manual mode
+  pinMode(PIN_SWITCH, INPUT_PULLUP);
+
+  // Configure flow sensor pins and attach interrupts
+  pinMode(PIN_SENSOR_1, INPUT_PULLUP);
+  pinMode(PIN_SENSOR_2, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(PIN_SENSOR_1), countPulses1, RISING);
+  attachInterrupt(digitalPinToInterrupt(PIN_SENSOR_2), countPulses2, RISING);
+
+  // Run startup LED sequence
+  startupSignal();
+
+  // Initialize timing
+  lastFlowReadTime = millis();
+}
+
+// =============================================================================
+// Main Loop
+// =============================================================================
+
+void loop() {
+  unsigned long currentTime = millis();
+  bool manualMode = (digitalRead(PIN_SWITCH) == LOW);
+
+  // --- Flow Calculation (runs every 1 second) ---
+  if (currentTime - lastFlowReadTime > FLOW_READ_INTERVAL) {
+    // Safely read and reset pulse counters
+    noInterrupts();
+    unsigned long p1 = pulseCount1;
+    unsigned long p2 = pulseCount2;
+    pulseCount1 = 0;
+    pulseCount2 = 0;
+    interrupts();
+
+    // Calculate flow rate in L/min for each sensor
+    // Formula: (pulses / calibration_factor) * 60
+    flowRate1 = ((float)p1 / CALIBRATION_FACTOR) * 60.0;
+    flowRate2 = ((float)p2 / CALIBRATION_FACTOR) * 60.0;
+    flowRateTotal = flowRate1 + flowRate2;
+
+    // Debug output
+    Serial.print("Flow 1: ");
+    Serial.print(flowRate1);
+    Serial.print(" L/min | Flow 2: ");
+    Serial.print(flowRate2);
+    Serial.println(" L/min");
+
+    // Turn off motor if no flow detected (and not in manual mode)
+    if (flowRate1 == 0 && flowRate2 == 0 && !manualMode && motorRunning) {
+      turnOffMotor();
+    }
+
+    lastFlowReadTime = currentTime;
+  }
+
+  // --- Motor Control Logic ---
+  if ((flowRateTotal > FLOW_THRESHOLD || manualMode) && !motorRunning) {
+    turnOnMotor();
+    delay(100);
+  }
+}
