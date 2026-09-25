@@ -185,6 +185,19 @@ void loop() {
     }
 
     lastFlowReadTime = currentTime;
+
+    // Update last active time if flow is detected
+    if (flowRateTotal > FLOW_THRESHOLD) {
+      lastFlowActiveTime = currentTime;
+    }
+
+    // Sensor failure protection: shut off motor if no flow for too long
+    if (motorRunning && flowRateTotal == 0 && !manualMode) {
+      if (currentTime - lastFlowActiveTime > SENSOR_TIMEOUT) {
+        Serial.println("Sensor timeout - turning off motor...");
+        turnOffMotor();
+      }
+    }
   }
 
   // --- Motor Control Logic ---
