@@ -203,6 +203,5 @@ void loop() {
   // --- Motor Control Logic ---
   if ((flowRateTotal > FLOW_THRESHOLD || manualMode) && !motorRunning) {
     turnOnMotor();
-    delay(100);
   }
 }
