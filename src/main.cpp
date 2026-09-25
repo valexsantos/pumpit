@@ -22,11 +22,19 @@ float flowRate1 = 0.0;
 float flowRate2 = 0.0;
 float flowRateTotal = 0.0;
 
-// Motor state
+// Motor state machine
+enum MotorState {
+  MOTOR_IDLE,
+  MOTOR_TURNING_OFF
+};
+
+MotorState motorState = MOTOR_IDLE;
+unsigned long motorOffStartTime = 0;
 bool motorRunning = false;
 
 // Timing variables
 unsigned long lastFlowReadTime = 0;
+unsigned long lastFlowActiveTime = 0;
 
 // =============================================================================
 // Interrupt Service Routines
@@ -48,21 +56,29 @@ void turnOnMotor() {
   digitalWrite(PIN_RELAY, RELAY_ON);
   digitalWrite(PIN_LED_MOTOR, HIGH);
   motorRunning = true;
+  motorState = MOTOR_IDLE;
 }
 
 void turnOffMotor() {
   Serial.println("Turning off motor...");
-  delay(MOTOR_OFF_DELAY);
   digitalWrite(PIN_RELAY, RELAY_OFF);
   digitalWrite(PIN_LED_MOTOR, LOW);
   motorRunning = false;
-  delay(MOTOR_OFF_DELAY);
+  motorState = MOTOR_TURNING_OFF;
+  motorOffStartTime = millis();
+}
 
-  // Reset pulse counters after motor shutdown
-  noInterrupts();
-  pulseCount1 = 0;
-  pulseCount2 = 0;
-  interrupts();
+void updateMotorControl() {
+  if (motorState == MOTOR_TURNING_OFF) {
+    if (millis() - motorOffStartTime >= MOTOR_OFF_DELAY) {
+      // Reset pulse counters after motor shutdown
+      noInterrupts();
+      pulseCount1 = 0;
+      pulseCount2 = 0;
+      interrupts();
+      motorState = MOTOR_IDLE;
+    }
+  }
 }
 
 // =============================================================================
@@ -106,6 +122,7 @@ void setup() {
 
   // Initialize timing
   lastFlowReadTime = millis();
+  lastFlowActiveTime = millis();
 }
 
 // =============================================================================
@@ -114,6 +131,9 @@ void setup() {
 
 void loop() {
   unsigned long currentTime = millis();
+
+  // Update motor state machine
+  updateMotorControl();
   bool manualMode = (digitalRead(PIN_SWITCH) == LOW);
 
   // --- Flow Calculation (runs every 1 second) ---
