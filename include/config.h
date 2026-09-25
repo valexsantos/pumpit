@@ -38,4 +38,10 @@
 // Motor Control
 #define MOTOR_OFF_DELAY    2000   // Delay before/after turning off motor (ms)
 
+// Switch Debounce
+#define DEBOUNCE_DELAY 50    // Switch debounce time (ms)
+
+// Sensor Failure Protection
+#define SENSOR_TIMEOUT 10000  // Max time without flow before motor shutdown (ms)
+
 #endif // CONFIG_H
