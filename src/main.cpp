@@ -32,6 +32,10 @@ MotorState motorState = MOTOR_IDLE;
 unsigned long motorOffStartTime = 0;
 bool motorRunning = false;
 
+// Switch debounce
+bool lastSwitchState = HIGH;
+unsigned long lastSwitchChangeTime = 0;
+
 // Timing variables
 unsigned long lastFlowReadTime = 0;
 unsigned long lastFlowActiveTime = 0;
@@ -95,6 +99,22 @@ void startupSignal() {
 }
 
 // =============================================================================
+// Switch Debounce
+// =============================================================================
+
+bool readSwitchDebounced() {
+  bool currentState = digitalRead(PIN_SWITCH);
+  if (currentState != lastSwitchState) {
+    lastSwitchChangeTime = millis();
+    lastSwitchState = currentState;
+  }
+  if (millis() - lastSwitchChangeTime >= DEBOUNCE_DELAY) {
+    return currentState;
+  }
+  return lastSwitchState;
+}
+
+// =============================================================================
 // Setup
 // =============================================================================
 
@@ -134,7 +154,7 @@ void loop() {
 
   // Update motor state machine
   updateMotorControl();
-  bool manualMode = (digitalRead(PIN_SWITCH) == LOW);
+  bool manualMode = (readSwitchDebounced() == LOW);
 
   // --- Flow Calculation (runs every 1 second) ---
   if (currentTime - lastFlowReadTime > FLOW_READ_INTERVAL) {
