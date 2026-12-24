@@ -106,12 +106,13 @@ bool readSwitchDebounced() {
   bool currentState = digitalRead(PIN_SWITCH);
   if (currentState != lastSwitchState) {
     lastSwitchChangeTime = millis();
-    lastSwitchState = currentState;
+    // Don't update lastSwitchState here
   }
   if (millis() - lastSwitchChangeTime >= DEBOUNCE_DELAY) {
+    lastSwitchState = currentState;  // Update stable state after delay
     return currentState;
   }
-  return lastSwitchState;
+  return lastSwitchState;  // Return previous stable state during debounce
 }
 
 // =============================================================================

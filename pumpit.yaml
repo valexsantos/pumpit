@@ -1,0 +1,24 @@
+# =============================================================================
+# PumpIt Project Configuration
+# =============================================================================
+# This file configures the arduino-cli build system.
+# PlatformIO settings are in platformio.ini (use `make pio-*` targets).
+
+# Board Configuration
+board:
+  fqbn: "arduino:avr:nano"          # Fully Qualified Board Name
+  port: "/dev/cu.usbserial-110"     # Serial port (change to match your system)
+  upload_speed: 57600               # Upload baud rate
+
+# Serial Monitor
+monitor:
+  baud_rate: 9600                   # Serial monitor baud rate
+
+# Sketch Configuration
+sketch: "src/main.cpp"              # Main sketch file (relative to project root)
+build_dir: "build"                  # Build output directory
+
+# Libraries (optional - for future use)
+# libraries:
+#   - name: "Wire"                  # Built-in I2C library
+#   - name: "SomeExternalLib"      # External library from Library Manager

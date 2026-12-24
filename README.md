@@ -26,26 +26,71 @@ See [docs/wiring.md](docs/wiring.md) for complete wiring diagram.
 
 ### Prerequisites
 
-1. Install [PlatformIO](https://platformio.org/install) (CLI or VS Code extension)
-2. Connect Arduino Nano via USB
+1. Install [arduino-cli](https://arduino.github.io/arduino-cli/installation/) (recommended)
+2. Or install [PlatformIO](https://platformio.org/install/) (alternative)
+3. Connect Arduino Nano via USB
+
+### First Time Setup
+
+```bash
+# Install Arduino AVR core (required for arduino-cli)
+make setup
+
+# Or install PlatformIO AVR platform (if using PlatformIO)
+make pio-setup
+```
 
 ### Build and Upload
 
 ```bash
-# Using Makefile
-make build        # Compile
-make upload       # Upload to board
-make monitor      # Open serial monitor
+# Arduino CLI (recommended)
+make compile       # Compile
+make upload        # Upload to board
+make monitor       # Open serial monitor
 
-# Or using PlatformIO directly
-pio run           # Compile
-pio run --target upload  # Upload
-pio device monitor       # Monitor
+# PlatformIO (alternative)
+make pio-build     # Compile
+make pio-upload    # Upload to board
+make pio-monitor   # Open serial monitor
 ```
+
+### Other Useful Commands
+
+```bash
+make port          # List available serial ports
+make boards        # List Arduino AVR boards
+make libs          # List installed libraries
+make libs-search   # Search for a library
+make help          # Show all available targets
+```
+
+## Features
+
+- **Non-blocking motor control** — State machine prevents system freezes during motor shutdown
+- **Switch debounce** — Eliminates erratic mode switching from mechanical switch bounce
+- **Sensor failure protection** — Automatically shuts off motor if no flow detected for 10 seconds
+- **Dual flow sensors** — Monitors two independent water lines
+- **Manual/Auto modes** — Toggle switch for manual pump override
 
 ## Configuration
 
-Edit `include/config.h` to customize:
+### Build System (pumpit.yaml)
+
+Edit `pumpit.yaml` to configure board, port, and build settings:
+
+```yaml
+board:
+  fqbn: "arduino:avr:nano"      # Board type
+  port: "/dev/cu.usbserial-110" # Serial port
+  upload_speed: 57600           # Upload baud rate
+monitor:
+  baud_rate: 9600               # Serial monitor baud rate
+sketch: "src/main.cpp"          # Main sketch file
+```
+
+### Application (config.h)
+
+Edit `include/config.h` to customize application behavior:
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
@@ -53,6 +98,8 @@ Edit `include/config.h` to customize:
 | `FLOW_THRESHOLD` | 0.1 | Minimum flow to start pump (L/min) |
 | `RELAY_ON` | LOW | Relay active level (LOW for optical, HIGH for mechanical) |
 | `SERIAL_BAUD_RATE` | 9600 | Serial monitor baud rate |
+| `DEBOUNCE_DELAY` | 50 | Switch debounce time (ms) |
+| `SENSOR_TIMEOUT` | 10000 | Max time without flow before motor shutdown (ms) |
 
 ## How It Works
 
