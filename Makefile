@@ -9,7 +9,12 @@
 #   make monitor          # Open serial monitor
 #   make pio-build        # Compile with PlatformIO
 #   make pio-upload       # Upload with PlatformIO
+#   make test             # Host unit tests (needs only a C++ compiler)
 #   make help             # Show all targets
+#
+# Requirements: arduino-cli + mikefarah yq (https://github.com/mikefarah/yq)
+# for the Arduino CLI targets; PlatformIO for pio-*; g++/clang++ for test.
+# Override the serial port without editing the yaml:  make upload PORT=/dev/ttyUSB0
 
 # =============================================================================
 # Configuration (reads from pumpit.yaml)
@@ -18,13 +23,14 @@
 YAML      := pumpit.yaml
 YQ        := yq
 
-# Arduino CLI config (from YAML)
-FQBN      := $(shell $(YQ) '.board.fqbn' $(YAML))
-PORT      := $(shell $(YQ) '.board.port' $(YAML))
-UPLOAD_SPD:= $(shell $(YQ) '.board.upload_speed' $(YAML))
-MONITOR_BD:= $(shell $(YQ) '.monitor.baud_rate' $(YAML))
-SKETCH    := $(shell $(YQ) '.sketch' $(YAML))
-BUILD_DIR := $(shell $(YQ) '.build_dir' $(YAML))
+# Arduino CLI config (from YAML). Recursive (=) so yq only runs when a target
+# actually uses the value (help, test and pio-* work without yq).
+# -r prints raw strings with both mikefarah and kislyuk yq.
+FQBN      = $(shell $(YQ) -r '.board.fqbn' $(YAML))
+PORT      = $(shell $(YQ) -r '.board.port' $(YAML))
+MONITOR_BD= $(shell $(YQ) -r '.monitor.baud_rate' $(YAML))
+SKETCH    = $(shell $(YQ) -r '.sketch' $(YAML))
+BUILD_DIR = $(shell $(YQ) -r '.build_dir' $(YAML))
 
 # Arduino CLI binary
 CLI       := arduino-cli
@@ -33,8 +39,9 @@ CLI       := arduino-cli
 # Arduino CLI Targets (reads pumpit.yaml)
 # =============================================================================
 
-.PHONY: compile upload monitor clean size setup port boards boards-search \
-        libs libs-search libs-install libs-remove libs-update help
+.PHONY: all compile prepare-sketch upload monitor clean size setup port boards \
+        boards-search boards-installed dist-info test libs libs-search \
+        libs-install libs-remove libs-update help
 
 all: help
 
@@ -43,7 +50,7 @@ all: help
 # We create a temporary build structure from src/main.cpp.
 
 SKETCH_NAME := main
-SKETCH_BUILD_DIR := $(BUILD_DIR)/$(SKETCH_NAME)
+SKETCH_BUILD_DIR = $(BUILD_DIR)/$(SKETCH_NAME)
 
 compile: prepare-sketch
 	@echo "==> Compiling for $(FQBN)..."
@@ -141,10 +148,20 @@ size: compile
 dist-info:
 	@echo "FQBN:        $(FQBN)"
 	@echo "Port:        $(PORT)"
-	@echo "Upload speed: $(UPLOAD_SPD)"
 	@echo "Monitor baud: $(MONITOR_BD)"
 	@echo "Sketch:      $(SKETCH)"
 	@echo "Build dir:   $(BUILD_DIR)"
+
+# =============================================================================
+# Host unit tests (logic in include/logic.h, no Arduino needed)
+# =============================================================================
+
+CXX ?= c++
+
+test:
+	@mkdir -p build
+	$(CXX) -std=c++11 -Wall -Wextra -Werror -Iinclude test/test_logic.cpp -o build/test_logic
+	./build/test_logic
 
 # =============================================================================
 # PlatformIO Targets (reads platformio.ini)
@@ -188,6 +205,7 @@ help:
 	@echo "  make size          Show sketch size info"
 	@echo "  make port          List serial ports"
 	@echo "  make dist-info     Show project configuration"
+	@echo "  make test          Run host unit tests"
 	@echo ""
 	@echo "Library Management:"
 	@echo "  make libs          List installed libraries"
@@ -211,7 +229,4 @@ help:
 	@echo ""
 	@echo "  make help          This help"
 	@echo ""
-	@echo "Config: $(YAML)"
-	@echo "  FQBN:   $(FQBN)"
-	@echo "  Port:   $(PORT)"
-	@echo "  Sketch: $(SKETCH)"
+	@echo "Config: $(YAML)  (override with e.g. make upload PORT=/dev/ttyUSB0)"

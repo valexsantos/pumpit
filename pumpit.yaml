@@ -6,9 +6,11 @@
 
 # Board Configuration
 board:
-  fqbn: "arduino:avr:nano"          # Fully Qualified Board Name
-  port: "/dev/cu.usbserial-110"     # Serial port (change to match your system)
-  upload_speed: 57600               # Upload baud rate
+  # Nano with the OLD bootloader (57600 baud, most clones). For the new
+  # bootloader (115200 baud) use "arduino:avr:nano:cpu=atmega328".
+  # Keep platformio.ini in sync (nanoatmega328 = old, nanoatmega328new = new).
+  fqbn: "arduino:avr:nano:cpu=atmega328old"
+  port: "/dev/cu.usbserial-110"     # Serial port (or: make upload PORT=...)
 
 # Serial Monitor
 monitor:
