@@ -8,6 +8,7 @@
 
 #include <Arduino.h>
 #include "config.h"
+#include "logic.h"
 
 // =============================================================================
 // Global Variables
@@ -17,10 +18,8 @@
 volatile unsigned long pulseCount1 = 0;
 volatile unsigned long pulseCount2 = 0;
 
-// Flow rates (L/min)
-float flowRate1 = 0.0;
-float flowRate2 = 0.0;
-float flowRateTotal = 0.0;
+// Latest flow window result
+bool flowActive = false;
 
 // Motor state machine
 enum MotorState {
@@ -30,15 +29,12 @@ enum MotorState {
 
 MotorState motorState = MOTOR_IDLE;
 unsigned long motorOffStartTime = 0;
-bool motorRunning = false;
 
-// Switch debounce
-bool lastSwitchState = HIGH;
-unsigned long lastSwitchChangeTime = 0;
+// Decision logic (pure, unit tested in test/test_logic.cpp)
+logic::Debouncer switchDebouncer(HIGH);  // HIGH = automatic mode
+logic::PumpController pump;
 
-// Timing variables
 unsigned long lastFlowReadTime = 0;
-unsigned long lastFlowActiveTime = 0;
 
 // =============================================================================
 // Interrupt Service Routines
@@ -59,29 +55,25 @@ void countPulses2() {
 void turnOnMotor() {
   digitalWrite(PIN_RELAY, RELAY_ON);
   digitalWrite(PIN_LED_MOTOR, HIGH);
-  motorRunning = true;
   motorState = MOTOR_IDLE;
 }
 
 void turnOffMotor() {
-  Serial.println("Turning off motor...");
   digitalWrite(PIN_RELAY, RELAY_OFF);
   digitalWrite(PIN_LED_MOTOR, LOW);
-  motorRunning = false;
   motorState = MOTOR_TURNING_OFF;
   motorOffStartTime = millis();
 }
 
 void updateMotorControl() {
-  if (motorState == MOTOR_TURNING_OFF) {
-    if (millis() - motorOffStartTime >= MOTOR_OFF_DELAY) {
-      // Reset pulse counters after motor shutdown
-      noInterrupts();
-      pulseCount1 = 0;
-      pulseCount2 = 0;
-      interrupts();
-      motorState = MOTOR_IDLE;
-    }
+  if (motorState == MOTOR_TURNING_OFF &&
+      millis() - motorOffStartTime >= MOTOR_OFF_DELAY) {
+    // Reset pulse counters after motor shutdown
+    noInterrupts();
+    pulseCount1 = 0;
+    pulseCount2 = 0;
+    interrupts();
+    motorState = MOTOR_IDLE;
   }
 }
 
@@ -99,20 +91,27 @@ void startupSignal() {
 }
 
 // =============================================================================
-// Switch Debounce
+// Flow Measurement
 // =============================================================================
 
-bool readSwitchDebounced() {
-  bool currentState = digitalRead(PIN_SWITCH);
-  if (currentState != lastSwitchState) {
-    lastSwitchChangeTime = millis();
-    // Don't update lastSwitchState here
-  }
-  if (millis() - lastSwitchChangeTime >= DEBOUNCE_DELAY) {
-    lastSwitchState = currentState;  // Update stable state after delay
-    return currentState;
-  }
-  return lastSwitchState;  // Return previous stable state during debounce
+void readFlow(unsigned long now) {
+  // Safely read and reset pulse counters
+  noInterrupts();
+  unsigned long p1 = pulseCount1;
+  unsigned long p2 = pulseCount2;
+  pulseCount1 = 0;
+  pulseCount2 = 0;
+  interrupts();
+
+  unsigned long window = now - lastFlowReadTime;
+  lastFlowReadTime = now;
+  flowActive = (p1 + p2) >= FLOW_MIN_PULSES;
+
+  Serial.print("Flow 1: ");
+  Serial.print(logic::flowRate(p1, CALIBRATION_FACTOR, window));
+  Serial.print(" L/min | Flow 2: ");
+  Serial.print(logic::flowRate(p2, CALIBRATION_FACTOR, window));
+  Serial.println(" L/min");
 }
 
 // =============================================================================
@@ -122,11 +121,13 @@ bool readSwitchDebounced() {
 void setup() {
   Serial.begin(SERIAL_BAUD_RATE);
 
-  // Configure motor control pins
-  pinMode(PIN_RELAY, OUTPUT);
+  // Configure motor control pins.
+  // Write the OFF level BEFORE switching to OUTPUT: the pin would otherwise
+  // drive LOW for an instant, which turns an active LOW relay ON at boot.
   digitalWrite(PIN_RELAY, RELAY_OFF);
-  pinMode(PIN_LED_MOTOR, OUTPUT);
+  pinMode(PIN_RELAY, OUTPUT);
   digitalWrite(PIN_LED_MOTOR, LOW);
+  pinMode(PIN_LED_MOTOR, OUTPUT);
 
   // Configure switch with internal pull-up
   // HIGH = automatic mode, LOW = manual mode
@@ -141,9 +142,12 @@ void setup() {
   // Run startup LED sequence
   startupSignal();
 
-  // Initialize timing
+  // Discard pulses counted during startup and start the first flow window
+  noInterrupts();
+  pulseCount1 = 0;
+  pulseCount2 = 0;
+  interrupts();
   lastFlowReadTime = millis();
-  lastFlowActiveTime = millis();
 }
 
 // =============================================================================
@@ -151,58 +155,25 @@ void setup() {
 // =============================================================================
 
 void loop() {
-  unsigned long currentTime = millis();
+  unsigned long now = millis();
 
-  // Update motor state machine
   updateMotorControl();
-  bool manualMode = (readSwitchDebounced() == LOW);
+  bool manualMode =
+      (switchDebouncer.update(digitalRead(PIN_SWITCH), now, DEBOUNCE_DELAY) == LOW);
 
-  // --- Flow Calculation (runs every 1 second) ---
-  if (currentTime - lastFlowReadTime > FLOW_READ_INTERVAL) {
-    // Safely read and reset pulse counters
-    noInterrupts();
-    unsigned long p1 = pulseCount1;
-    unsigned long p2 = pulseCount2;
-    pulseCount1 = 0;
-    pulseCount2 = 0;
-    interrupts();
-
-    // Calculate flow rate in L/min for each sensor
-    // Formula: (pulses / calibration_factor) * 60
-    flowRate1 = ((float)p1 / CALIBRATION_FACTOR) * 60.0;
-    flowRate2 = ((float)p2 / CALIBRATION_FACTOR) * 60.0;
-    flowRateTotal = flowRate1 + flowRate2;
-
-    // Debug output
-    Serial.print("Flow 1: ");
-    Serial.print(flowRate1);
-    Serial.print(" L/min | Flow 2: ");
-    Serial.print(flowRate2);
-    Serial.println(" L/min");
-
-    // Turn off motor if no flow detected (and not in manual mode)
-    if (flowRate1 == 0 && flowRate2 == 0 && !manualMode && motorRunning) {
-      turnOffMotor();
-    }
-
-    lastFlowReadTime = currentTime;
-
-    // Update last active time if flow is detected
-    if (flowRateTotal > FLOW_THRESHOLD) {
-      lastFlowActiveTime = currentTime;
-    }
-
-    // Sensor failure protection: shut off motor if no flow for too long
-    if (motorRunning && flowRateTotal == 0 && !manualMode) {
-      if (currentTime - lastFlowActiveTime > SENSOR_TIMEOUT) {
-        Serial.println("Sensor timeout - turning off motor...");
-        turnOffMotor();
-      }
-    }
+  if (now - lastFlowReadTime >= FLOW_READ_INTERVAL) {
+    readFlow(now);
   }
 
-  // --- Motor Control Logic ---
-  if ((flowRateTotal > FLOW_THRESHOLD || manualMode) && !motorRunning) {
-    turnOnMotor();
+  switch (pump.update(flowActive, manualMode)) {
+    case logic::PumpController::TURN_ON:
+      turnOnMotor();
+      break;
+    case logic::PumpController::TURN_OFF:
+      Serial.println("Turning off motor...");
+      turnOffMotor();
+      break;
+    default:
+      break;
   }
 }

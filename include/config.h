@@ -12,20 +12,23 @@
 #define PIN_RELAY          5    // Pump relay control
 #define PIN_LED_MOTOR      6    // Motor status LED (red)
 
-// Relay Active Level
-// Optical relay modules: LOW = ON, HIGH = OFF
-// Mechanical relay modules: HIGH = ON, LOW = OFF
-#define RELAY_ON           LOW
-#define RELAY_OFF          HIGH
+// Relay Active Level (depends on the trigger level of your relay MODULE)
+// Active HIGH module: HIGH = ON, LOW = OFF   (default)
+// Active LOW module:  LOW = ON,  HIGH = OFF  (swap the two values below)
+// Note: setup() writes the OFF level before configuring the pin as output, so
+// active LOW modules do not pulse the pump at boot.
+#define RELAY_ON           HIGH
+#define RELAY_OFF          LOW
 
 // Flow Sensor Calibration (YF-G1)
 // Formula: Frequency(Hz) = 0.45 * FlowRate(L/min)
 // Pulses per liter: 60 * 0.45 = 27
 #define CALIBRATION_FACTOR 27.0
 
-// Flow Threshold (L/min)
-// Minimum total flow to consider water is moving
-#define FLOW_THRESHOLD     0.1
+// Flow detection
+// Minimum pulses (both sensors, per read interval) to consider water moving.
+// 1 pulse/s is about 2.2 L/min with the YF-G1, so this is the real resolution.
+#define FLOW_MIN_PULSES    1
 
 // Timing
 #define FLOW_READ_INTERVAL 1000   // Flow calculation interval (ms)
@@ -36,12 +39,9 @@
 #define BLINK_DURATION     250    // Duration of each blink (ms)
 
 // Motor Control
-#define MOTOR_OFF_DELAY    2000   // Delay before/after turning off motor (ms)
+#define MOTOR_OFF_DELAY    2000   // Time after turning off before pulse counters are cleared (ms)
 
 // Switch Debounce
-#define DEBOUNCE_DELAY 50    // Switch debounce time (ms)
-
-// Sensor Failure Protection
-#define SENSOR_TIMEOUT 10000  // Max time without flow before motor shutdown (ms)
+#define DEBOUNCE_DELAY     50     // Switch debounce time (ms)
 
 #endif // CONFIG_H
