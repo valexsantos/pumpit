@@ -1,5 +1,10 @@
 # Wiring Diagram - PumpIt
 
+> **⚠️ Mains voltage can kill.** If the pump runs on mains, the relay contacts
+> must be rated for the pump's current (check the inrush current of the motor),
+> the load circuit must be fused and enclosed, and the low-voltage side must stay
+> isolated from it. Use an RCD/GFCI. If you are not qualified, get help.
+
 ## Pin Connections (Arduino Nano)
 
 | Component | Pin | Arduino Pin | Notes |
@@ -42,8 +47,10 @@ Arduino Nano
 - Mount inline with water tubing
 
 ### Relay Module
-- Must be optical relay (active LOW) or mechanical relay (active HIGH)
+- Check the trigger level of your relay **module**: active HIGH (default) or active LOW (common on opto-isolated modules). It is not determined by the relay type
 - Configure in `config.h`: `RELAY_ON` / `RELAY_OFF`
+- Active LOW modules are safe at boot: the firmware writes the OFF level before enabling the output
+- Rate the contacts for the pump's current, with margin for inrush
 
 ### Toggle Switch
 - SPST (Single Pole, Single Throw)
@@ -53,5 +60,5 @@ Arduino Nano
 ## Notes
 
 1. Flow sensors must be mounted vertically for accurate readings
-2. Use separate power supply for pump motor if >500mA
-3. Add flyback diode if using mechanical relay
+2. The pump is switched through the relay contacts and must have its own supply. Never power it from the Arduino
+3. For a DC pump (inductive load), add a flyback diode across the pump terminals. The diode on the relay module only protects the relay coil

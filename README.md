@@ -2,6 +2,13 @@
 
 Automatic water pump controller using dual flow sensors for Arduino Nano.
 
+> **⚠️ Safety warning.** This project switches a pump, possibly on mains voltage,
+> next to water. Mains wiring can kill. Only wire mains if you are qualified: use
+> a fused, properly rated and enclosed circuit, an RCD/GFCI, keep the low-voltage
+> side isolated from mains, and never leave a prototype powered and unattended.
+> The software and hardware are provided "as is", without warranty (see
+> [LICENSE](LICENSE)). You are responsible for your installation.
+
 ## Overview
 
 PumpIt monitors water flow using two YF-G1 flow sensors and automatically controls a pump via relay. Supports both automatic mode (sensor-controlled) and manual mode (toggle switch bypass).
@@ -26,9 +33,10 @@ See [docs/wiring.md](docs/wiring.md) for complete wiring diagram.
 
 ### Prerequisites
 
-1. Install [arduino-cli](https://arduino.github.io/arduino-cli/installation/) (recommended)
-2. Or install [PlatformIO](https://platformio.org/install/) (alternative)
+1. Install [arduino-cli](https://arduino.github.io/arduino-cli/installation/) (recommended) and [yq](https://github.com/mikefarah/yq) (the Makefile reads `pumpit.yaml` with it)
+2. Or install [PlatformIO](https://platformio.org/install/) (alternative, no `yq` needed)
 3. Connect Arduino Nano via USB
+4. Check your Nano bootloader: most clones use the **old** one (57600 baud, the default here). If the upload fails, switch to the new one (see [Build System](#build-system-pumpityaml))
 
 ### First Time Setup
 
@@ -47,11 +55,20 @@ make pio-setup
 make compile       # Compile
 make upload        # Upload to board
 make monitor       # Open serial monitor
+make upload PORT=/dev/ttyUSB0   # Override the serial port without editing the yaml
 
 # PlatformIO (alternative)
 make pio-build     # Compile
 make pio-upload    # Upload to board
 make pio-monitor   # Open serial monitor
+```
+
+### Tests
+
+The decision logic (debounce, flow calculation, pump controller) lives in `include/logic.h`, has no Arduino dependency and is unit tested on the host:
+
+```bash
+make test
 ```
 
 ### Other Useful Commands
@@ -68,7 +85,7 @@ make help          # Show all available targets
 
 - **Non-blocking motor control** — State machine prevents system freezes during motor shutdown
 - **Switch debounce** — Eliminates erratic mode switching from mechanical switch bounce
-- **Sensor failure protection** — Automatically shuts off motor if no flow detected for 10 seconds
+- **Unit tested logic** — Debounce, flow calculation and pump decisions are tested on the host (`make test`)
 - **Dual flow sensors** — Monitors two independent water lines
 - **Manual/Auto modes** — Toggle switch for manual pump override
 
@@ -80,13 +97,14 @@ Edit `pumpit.yaml` to configure board, port, and build settings:
 
 ```yaml
 board:
-  fqbn: "arduino:avr:nano"      # Board type
-  port: "/dev/cu.usbserial-110" # Serial port
-  upload_speed: 57600           # Upload baud rate
+  fqbn: "arduino:avr:nano:cpu=atmega328old"  # old bootloader; new: arduino:avr:nano:cpu=atmega328
+  port: "/dev/cu.usbserial-110"              # Serial port
 monitor:
   baud_rate: 9600               # Serial monitor baud rate
 sketch: "src/main.cpp"          # Main sketch file
 ```
+
+For PlatformIO, `platformio.ini` uses `nanoatmega328` (old bootloader); use `nanoatmega328new` for the new one. Keep both files in sync.
 
 ### Application (config.h)
 
@@ -95,11 +113,13 @@ Edit `include/config.h` to customize application behavior:
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `CALIBRATION_FACTOR` | 27.0 | Pulses per liter (YF-G1) |
-| `FLOW_THRESHOLD` | 0.1 | Minimum flow to start pump (L/min) |
-| `RELAY_ON` | LOW | Relay active level (LOW for optical, HIGH for mechanical) |
-| `SERIAL_BAUD_RATE` | 9600 | Serial monitor baud rate |
+| `FLOW_MIN_PULSES` | 1 | Minimum pulses per read interval (both sensors) to detect flow. 1 pulse/s ≈ 2.2 L/min, which is the real resolution |
+| `RELAY_ON` / `RELAY_OFF` | HIGH / LOW | Relay module trigger level (swap for an active LOW module) |
+| `FLOW_READ_INTERVAL` | 1000 | Flow calculation interval (ms) |
+| `MOTOR_OFF_DELAY` | 2000 | Time after turning off before pulse counters are cleared (ms) |
 | `DEBOUNCE_DELAY` | 50 | Switch debounce time (ms) |
-| `SENSOR_TIMEOUT` | 10000 | Max time without flow before motor shutdown (ms) |
+| `STARTUP_BLINKS` / `BLINK_DURATION` | 6 / 250 | Startup LED sequence (count / ms per phase) |
+| `SERIAL_BAUD_RATE` | 9600 | Serial monitor baud rate |
 
 ## How It Works
 
@@ -108,7 +128,7 @@ Edit `include/config.h` to customize application behavior:
 1. Flow sensors generate pulses proportional to water flow
 2. Arduino counts pulses via hardware interrupts (pins D2, D3)
 3. Flow rate calculated every 1 second: `(pulses / 27) * 60` = L/min
-4. Pump turns ON when total flow > 0.1 L/min
+4. Pump turns ON when at least `FLOW_MIN_PULSES` pulses are counted in the interval
 5. Pump turns OFF when both sensors read 0 L/min
 
 ### Manual Mode (Switch CLOSED)
